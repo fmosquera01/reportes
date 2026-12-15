@@ -5,7 +5,7 @@ declare(strict_types=1);
  * Reportes - Songa IT.
  * Plugin independiente para GLPI 11.
  */
-define('PLUGIN_REPORTES_VERSION', '1.0.1');
+define('PLUGIN_REPORTES_VERSION', '1.0.2');
 
 require_once __DIR__ . '/src/StatisticsMenu.php';
 require_once __DIR__ . '/src/StatisticsService.php';
