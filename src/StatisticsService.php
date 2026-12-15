@@ -51,7 +51,10 @@ final class StatisticsService
         ];
 
         // La restricción de la sesión siempre se aplica, incluso si se elige una entidad.
-        $where += getEntitiesRestrictCriteria('glpi_tickets');
+        $entityAccessCriteria = getEntitiesRestrictCriteria('glpi_tickets');
+        if ($entityId <= 0) {
+            $where += $entityAccessCriteria;
+        }
 
         if ($entityId > 0) {
             $allowedEntity = $DB->request([
@@ -71,7 +74,12 @@ final class StatisticsService
                     getSonsOf('glpi_entities', $entityId)
                 )));
             }
-            $where['glpi_tickets.entities_id'] = $entityIds;
+            // Se combinan ambas restricciones como condiciones AND independientes.
+            // Así el filtro seleccionado nunca reemplaza los permisos de la sesión.
+            $where['AND'] = [
+                $entityAccessCriteria,
+                ['glpi_tickets.entities_id' => $entityIds],
+            ];
         }
 
         if ($locationId > 0) {
