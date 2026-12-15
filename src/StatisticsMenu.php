@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace GlpiPlugin\Estadisticastickets;
+namespace GlpiPlugin\\Reportes;
 
 use CommonGLPI;
 
@@ -12,7 +12,7 @@ final class StatisticsMenu extends CommonGLPI
 {
     public static function getTypeName($nb = 0): string
     {
-        return __('Estadísticas de Tickets', 'estadisticastickets');
+        return __('Reportes', 'reportes');
     }
 
     public static function getMenuName($nb = 0): string
@@ -24,7 +24,7 @@ final class StatisticsMenu extends CommonGLPI
     {
         return [
             'title' => self::getMenuName(),
-            'page'  => '/plugins/estadisticastickets/front/dashboard.php',
+            'page'  => '/plugins/reportes/front/dashboard.php',
             'icon'  => 'ti ti-chart-bar',
         ];
     }
