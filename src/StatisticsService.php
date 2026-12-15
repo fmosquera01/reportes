@@ -105,7 +105,7 @@ final class StatisticsService
         };
         $slotBExpression = new \QueryExpression('HOUR(`date_creation`) AS `slot_b`');
         $openCountExpression = new \QueryExpression(
-            "SUM(CASE WHEN `status` NOT IN ('solved', 'closed') THEN 1 ELSE 0 END) AS `open_count`"
+            "SUM(CASE WHEN `status` NOT IN (5, 6) THEN 1 ELSE 0 END) AS `open_count`"
         );
 
         $where = [
