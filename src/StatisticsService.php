@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace GlpiPlugin\Estadisticastickets;
+namespace GlpiPlugin\Reportes;
 
 /**
  * Consulta agregada de tickets. No realiza escrituras.
