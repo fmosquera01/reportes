@@ -102,27 +102,41 @@ final class StatisticsService
             'year' => 'MONTH(date_creation) - 1',
         };
 
-        $entityRestriction = getEntitiesRestrictRequest('WHERE', 'glpi_tickets', '', '', true);
-        $start = $DB->escape($info['start'] . ' 00:00:00');
-        $end = $DB->escape($info['end'] . ' 00:00:00');
+        // GLPI 11 exige construir las consultas mediante su Query Builder.
+        // Las expresiones SQL se limitan a funciones de agrupación sobre campos conocidos.
+        $slotAExpression = match ($period) {
+            'day' => new \\Glpi\\DBAL\\QueryExpression('0', 'slot_a'),
+            'week' => new \\Glpi\\DBAL\\QueryExpression('WEEKDAY(`date_creation`)', 'slot_a'),
+            'month' => new \\Glpi\\DBAL\\QueryExpression('DAYOFMONTH(`date_creation`) - 1', 'slot_a'),
+            'year' => new \\Glpi\\DBAL\\QueryExpression('MONTH(`date_creation`) - 1', 'slot_a'),
+        };
+        $slotBExpression = new \\Glpi\\DBAL\\QueryExpression('HOUR(`date_creation`)', 'slot_b');
+        $openCountExpression = new \\Glpi\\DBAL\\QueryExpression(
+            "SUM(CASE WHEN `status` NOT IN ('solved', 'closed') THEN 1 ELSE 0 END)",
+            'open_count'
+        );
 
-        $sql = "SELECT
-                    {$slotA} AS slot_a,
-                    HOUR(date_creation) AS slot_b,
-                    COUNT(*) AS created_count,
-                    SUM(CASE WHEN status NOT IN ('solved', 'closed') THEN 1 ELSE 0 END) AS open_count
-                FROM glpi_tickets
-                {$entityRestriction}
-                AND is_deleted = 0
-                AND date_creation >= '{$start}'
-                AND date_creation < '{$end}'
-                GROUP BY slot_a, slot_b
-                ORDER BY slot_a, slot_b";
+        $where = [
+            'is_deleted' => 0,
+            'date_creation' => ['>=', $info['start'] . ' 00:00:00'],
+            'AND' => [
+                'date_creation' => ['<', $info['end'] . ' 00:00:00'],
+            ],
+        ];
+        $where += getEntitiesRestrictCriteria('glpi_tickets', '', '', true);
 
-        $result = $DB->query($sql);
-        if ($result === false) {
-            throw new \RuntimeException('No fue posible consultar las estadísticas de tickets.');
-        }
+        $iterator = $DB->request([
+            'SELECT' => [
+                $slotAExpression,
+                $slotBExpression,
+                new \\Glpi\\DBAL\\QueryExpression('COUNT(*)', 'created_count'),
+                $openCountExpression,
+            ],
+            'FROM' => 'glpi_tickets',
+            'WHERE' => $where,
+            'GROUPBY' => ['slot_a', 'slot_b'],
+            'ORDER' => ['slot_a', 'slot_b'],
+        ]);
 
         $totalCreated = 0;
         $totalOpen = 0;
