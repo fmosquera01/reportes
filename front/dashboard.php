@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-use GlpiPlugin\Estadisticastickets\StatisticsService;
+use GlpiPlugin\Reportes\StatisticsService;
 
 include('../../../inc/includes.php');
 
