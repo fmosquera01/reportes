@@ -1,194 +1,220 @@
 <?php
 declare(strict_types=1);
 
-namespace GlpiPlugin\Reportes;
+namespace GlpiPlugin\\Reportes;
 
 /**
- * Consulta agregada de tickets. No realiza escrituras.
+ * Estadísticas agregadas de tickets. Todas las consultas son de solo lectura.
  */
 final class StatisticsService
 {
-    private const PERIODS = ['day', 'week', 'month', 'year'];
+    private const GROUPS = ['hour', 'heatmap', 'weekday', 'date', 'month'];
 
     /**
-     * Devuelve las fechas inclusivas/exclusivas del período solicitado.
+     * Analiza un rango inclusivo de fechas.
      *
-     * @return array{start: string, end: string, label: string, reference: string}
+     * @return array<string, mixed>
      */
-    public function resolvePeriod(string $period, string $reference): array
-    {
-        if (!in_array($period, self::PERIODS, true)) {
-            $period = 'day';
-        }
-
-        $today = new \DateTimeImmutable('today');
-        try {
-            if ($period === 'year') {
-                $year = preg_match('/^\d{4}$/', $reference) ? (int) $reference : (int) $today->format('Y');
-                if ($year < 2003 || $year > (int) $today->format('Y') + 1) {
-                    $year = (int) $today->format('Y');
-                }
-                $start = new \DateTimeImmutable(sprintf('%04d-01-01', $year));
-                $end = $start->modify('+1 year');
-                $normalized = (string) $year;
-                $label = (string) $year;
-            } elseif ($period === 'month') {
-                $normalized = preg_match('/^\d{4}-\d{2}$/', $reference) ? $reference : $today->format('Y-m');
-                $start = new \DateTimeImmutable($normalized . '-01');
-                $end = $start->modify('+1 month');
-                $label = $start->format('F Y');
-            } elseif ($period === 'week') {
-                $candidate = preg_match('/^\d{4}-\d{2}-\d{2}$/', $reference)
-                    ? new \DateTimeImmutable($reference)
-                    : $today;
-                $start = $candidate->modify('monday this week')->setTime(0, 0);
-                $end = $start->modify('+1 week');
-                $normalized = $candidate->format('Y-m-d');
-                $label = $start->format('d/m/Y') . ' – ' . $end->modify('-1 day')->format('d/m/Y');
-            } else {
-                $normalized = preg_match('/^\d{4}-\d{2}-\d{2}$/', $reference)
-                    ? $reference
-                    : $today->format('Y-m-d');
-                $start = new \DateTimeImmutable($normalized);
-                $start = $start->setTime(0, 0);
-                $end = $start->modify('+1 day');
-                $label = $start->format('d/m/Y');
-            }
-        } catch (\Throwable $e) {
-            $start = $today;
-            $end = $today->modify('+1 day');
-            $normalized = $today->format('Y-m-d');
-            $label = $today->format('d/m/Y');
-            $period = 'day';
-        }
-
-        return [
-            'start' => $start->format('Y-m-d'),
-            'end' => $end->format('Y-m-d'),
-            'label' => $label,
-            'reference' => $normalized,
-        ];
-    }
-
-    /**
-     * @return array{period: string, period_info: array, rows: array<int, array<int, array{created: int, open: int}>>, total_created: int, total_open: int, peak_created: array|null, peak_open: array|null}
-     */
-    public function getStatistics(string $period, string $reference): array
-    {
+    public function getStatistics(
+        string $from,
+        string $to,
+        string $groupBy = 'hour',
+        int $entityId = 0,
+        bool $includeChildren = true,
+        int $locationId = 0
+    ): array {
         global $DB;
 
-        $period = in_array($period, self::PERIODS, true) ? $period : 'day';
-        $info = $this->resolvePeriod($period, $reference);
+        $fromDate = $this->parseDate($from);
+        $toDate = $this->parseDate($to);
+        $today = new \\DateTimeImmutable('today');
 
-        $rowCount = match ($period) {
-            'day' => 1,
-            'week' => 7,
-            'month' => (int) (new \DateTimeImmutable($info['start']))->format('t'),
-            'year' => 12,
-        };
-
-        $rows = [];
-        for ($a = 0; $a < $rowCount; $a++) {
-            $rows[$a] = [];
-            for ($hour = 0; $hour < 24; $hour++) {
-                $rows[$a][$hour] = ['created' => 0, 'open' => 0];
-            }
+        if ($fromDate === null || $toDate === null || $fromDate > $toDate || $toDate > $today) {
+            throw new \\InvalidArgumentException('Seleccione un rango de fechas válido, sin fechas futuras.');
         }
 
-        // GLPI 11 exige construir las consultas mediante su Query Builder.
-        // Las expresiones SQL se limitan a funciones de agrupación sobre campos conocidos.
-        $slotAExpression = match ($period) {
-            'day' => new \QueryExpression('0 AS `slot_a`'),
-            'week' => new \QueryExpression('WEEKDAY(`date_creation`) AS `slot_a`'),
-            'month' => new \QueryExpression('DAYOFMONTH(`date_creation`) - 1 AS `slot_a`'),
-            'year' => new \QueryExpression('MONTH(`date_creation`) - 1 AS `slot_a`'),
-        };
-        $slotBExpression = new \QueryExpression('HOUR(`date_creation`) AS `slot_b`');
-        $openCountExpression = new \QueryExpression(
-            "SUM(CASE WHEN `status` NOT IN (5, 6) THEN 1 ELSE 0 END) AS `open_count`"
-        );
+        // Evita consultas excesivamente amplias en los informes agrupados por fecha.
+        if ($fromDate->diff($toDate)->days > 1825) {
+            throw new \\InvalidArgumentException('El rango máximo permitido es de cinco años.');
+        }
 
+        if (!in_array($groupBy, self::GROUPS, true)) {
+            $groupBy = 'hour';
+        }
+
+        $start = $fromDate->format('Y-m-d');
+        $endExclusive = $toDate->modify('+1 day')->format('Y-m-d');
         $where = [
-            'is_deleted' => 0,
-            ['date_creation' => ['>=', $info['start'] . ' 00:00:00']],
-            ['date_creation' => ['<', $info['end'] . ' 00:00:00']],
+            'glpi_tickets.is_deleted' => 0,
+            ['glpi_tickets.date_creation' => ['>=', $start . ' 00:00:00']],
+            ['glpi_tickets.date_creation' => ['<', $endExclusive . ' 00:00:00']],
         ];
+
+        // La restricción de la sesión siempre se aplica, incluso si se elige una entidad.
         $where += getEntitiesRestrictCriteria('glpi_tickets');
 
+        if ($entityId > 0) {
+            $allowedEntity = $DB->request([
+                'SELECT' => 'id',
+                'FROM'   => 'glpi_entities',
+                'WHERE'  => ['id' => $entityId] + getEntitiesRestrictCriteria('glpi_entities', 'id'),
+                'LIMIT'  => 1,
+            ]);
+            if (count($allowedEntity) === 0) {
+                throw new \\RuntimeException('La entidad seleccionada no está disponible para su usuario.');
+            }
+
+            $entityIds = [$entityId];
+            if ($includeChildren) {
+                $entityIds = array_values(array_unique(array_merge(
+                    $entityIds,
+                    getSonsOf('glpi_entities', $entityId)
+                )));
+            }
+            $where['glpi_tickets.entities_id'] = $entityIds;
+        }
+
+        if ($locationId > 0) {
+            $where['glpi_tickets.locations_id'] = $locationId;
+        }
+
+        $select = [];
+        $groupByFields = [];
+        switch ($groupBy) {
+            case 'heatmap':
+                $select[] = new \\QueryExpression('WEEKDAY(glpi_tickets.date_creation) AS row_key');
+                $select[] = new \\QueryExpression('HOUR(glpi_tickets.date_creation) AS hour_key');
+                $groupByFields = ['row_key', 'hour_key'];
+                break;
+            case 'weekday':
+                $select[] = new \\QueryExpression('WEEKDAY(glpi_tickets.date_creation) AS bucket');
+                $groupByFields = ['bucket'];
+                break;
+            case 'date':
+                $select[] = new \\QueryExpression('DATE(glpi_tickets.date_creation) AS bucket');
+                $groupByFields = ['bucket'];
+                break;
+            case 'month':
+                $select[] = new \\QueryExpression("DATE_FORMAT(glpi_tickets.date_creation, '%Y-%m') AS bucket");
+                $groupByFields = ['bucket'];
+                break;
+            case 'hour':
+            default:
+                $select[] = new \\QueryExpression('HOUR(glpi_tickets.date_creation) AS bucket');
+                $groupByFields = ['bucket'];
+                break;
+        }
+
+        $select[] = new \\QueryExpression('COUNT(*) AS created_count');
+        $select[] = new \\QueryExpression(
+            'SUM(CASE WHEN glpi_tickets.status NOT IN (5, 6) THEN 1 ELSE 0 END) AS open_count'
+        );
+
         $iterator = $DB->request([
-            'SELECT' => [
-                $slotAExpression,
-                $slotBExpression,
-                new \QueryExpression('COUNT(*) AS `created_count`'),
-                $openCountExpression,
-            ],
-            'FROM' => 'glpi_tickets',
-            'WHERE' => $where,
-            'GROUPBY' => ['slot_a', 'slot_b'],
-            'ORDER' => ['slot_a', 'slot_b'],
+            'SELECT'  => $select,
+            'FROM'    => 'glpi_tickets',
+            'WHERE'   => $where,
+            'GROUPBY' => $groupByFields,
+            'ORDER'   => $groupByFields,
         ]);
 
+        $buckets = [];
         $totalCreated = 0;
         $totalOpen = 0;
         foreach ($iterator as $record) {
-            $a = (int) $record['slot_a'];
-            $hour = (int) $record['slot_b'];
-            if (!isset($rows[$a][$hour])) {
-                continue;
-            }
-
             $created = (int) $record['created_count'];
             $open = (int) $record['open_count'];
-            $rows[$a][$hour] = ['created' => $created, 'open' => $open];
             $totalCreated += $created;
             $totalOpen += $open;
+
+            if ($groupBy === 'heatmap') {
+                $row = (int) $record['row_key'];
+                $hour = (int) $record['hour_key'];
+                $buckets[$row][$hour] = ['created' => $created, 'open' => $open];
+            } else {
+                $key = (string) $record['bucket'];
+                $buckets[$key] = ['created' => $created, 'open' => $open];
+            }
         }
 
-        $peakCreated = null;
-        $peakOpen = null;
-        foreach ($rows as $a => $hours) {
-            foreach ($hours as $hour => $counts) {
-                if ($peakCreated === null || $counts['created'] > $peakCreated['count']) {
-                    $peakCreated = ['row' => $a, 'hour' => $hour, 'count' => $counts['created']];
+        $rows = [];
+        if ($groupBy === 'hour') {
+            for ($hour = 0; $hour < 24; $hour++) {
+                $rows[] = [
+                    'key' => $hour,
+                    'label' => sprintf('%02d:00', $hour),
+                    'created' => $buckets[(string) $hour]['created'] ?? 0,
+                    'open' => $buckets[(string) $hour]['open'] ?? 0,
+                ];
+            }
+        } elseif ($groupBy === 'heatmap') {
+            $weekdays = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+            for ($day = 0; $day < 7; $day++) {
+                $hours = [];
+                for ($hour = 0; $hour < 24; $hour++) {
+                    $hours[] = $buckets[$day][$hour] ?? ['created' => 0, 'open' => 0];
                 }
-                if ($peakOpen === null || $counts['open'] > $peakOpen['count']) {
-                    $peakOpen = ['row' => $a, 'hour' => $hour, 'count' => $counts['open']];
+                $rows[] = ['label' => $weekdays[$day], 'hours' => $hours];
+            }
+        } elseif ($groupBy === 'weekday') {
+            $weekdays = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+            for ($day = 0; $day < 7; $day++) {
+                $value = $buckets[(string) $day] ?? ['created' => 0, 'open' => 0];
+                $rows[] = ['key' => $day, 'label' => $weekdays[$day], 'created' => $value['created'], 'open' => $value['open']];
+            }
+        } else {
+            foreach ($buckets as $key => $value) {
+                $label = $groupBy === 'month'
+                    ? (new \\DateTimeImmutable($key . '-01'))->format('m/Y')
+                    : (new \\DateTimeImmutable($key))->format('d/m/Y');
+                $rows[] = ['key' => $key, 'label' => $label, 'created' => $value['created'], 'open' => $value['open']];
+            }
+        }
+
+        $peak = null;
+        $peakOpen = null;
+        if ($groupBy === 'heatmap') {
+            foreach ($rows as $dayIndex => $row) {
+                foreach ($row['hours'] as $hour => $value) {
+                    if ($peak === null || $value['created'] > $peak['created']) {
+                        $peak = ['label' => $row['label'] . ' ' . sprintf('%02d:00', $hour), 'created' => $value['created']];
+                    }
+                    if ($peakOpen === null || $value['open'] > $peakOpen['open']) {
+                        $peakOpen = ['label' => $row['label'] . ' ' . sprintf('%02d:00', $hour), 'open' => $value['open']];
+                    }
+                }
+            }
+        } else {
+            foreach ($rows as $row) {
+                if ($peak === null || $row['created'] > $peak['created']) {
+                    $peak = ['label' => $row['label'], 'created' => $row['created']];
+                }
+                if ($peakOpen === null || $row['open'] > $peakOpen['open']) {
+                    $peakOpen = ['label' => $row['label'], 'open' => $row['open']];
                 }
             }
         }
 
         return [
-            'period' => $period,
-            'period_info' => $info,
+            'from' => $start,
+            'to' => $toDate->format('Y-m-d'),
+            'group_by' => $groupBy,
             'rows' => $rows,
             'total_created' => $totalCreated,
             'total_open' => $totalOpen,
-            'peak_created' => $peakCreated,
+            'open_percent' => $totalCreated > 0 ? round(($totalOpen / $totalCreated) * 100, 1) : 0,
+            'peak' => $peak,
             'peak_open' => $peakOpen,
         ];
     }
 
-    public static function rowLabel(string $period, int $index, string $start): string
+    private function parseDate(string $value): ?\\DateTimeImmutable
     {
-        return match ($period) {
-            'day' => 'Todo el día',
-            'week' => ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'][$index] ?? '',
-            'month' => (new \DateTimeImmutable($start))->modify('+' . $index . ' days')->format('d/m'),
-            'year' => ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'][$index] ?? '',
-        };
-    }
-
-    public static function peakLabel(string $period, ?array $peak, string $start): string
-    {
-        if ($peak === null || (int) $peak['count'] === 0) {
-            return 'Sin tickets';
+        $date = \\DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+        $errors = \\DateTimeImmutable::getLastErrors();
+        if ($date === false || ($errors !== false && ($errors['warning_count'] > 0 || $errors['error_count'] > 0))) {
+            return null;
         }
-
-        $hour = sprintf('%02d:00', (int) $peak['hour']);
-        if ($period === 'day') {
-            return $hour;
-        }
-
-        return self::rowLabel($period, (int) $peak['row'], $start) . ' · ' . $hour;
+        return $date;
     }
 }
