@@ -2,32 +2,32 @@
 declare(strict_types=1);
 
 /**
- * Estadísticas de Tickets - Songa IT.
+ * Reportes - Songa IT.
  * Plugin independiente para GLPI 11.
  */
-define('PLUGIN_ESTADISTICASTICKETS_VERSION', '1.0.0');
+define('PLUGIN_REPORTES_VERSION', '1.0.0');
 
 require_once __DIR__ . '/src/StatisticsMenu.php';
 require_once __DIR__ . '/src/StatisticsService.php';
 
-function plugin_init_estadisticastickets(): void
+function plugin_init_reportes(): void
 {
     global $PLUGIN_HOOKS;
 
-    $PLUGIN_HOOKS['csrf_compliant']['estadisticastickets'] = true;
+    $PLUGIN_HOOKS['csrf_compliant']['reportes'] = true;
 
-    $PLUGIN_HOOKS['menu_toadd']['estadisticastickets'] = [
-        'tools' => \GlpiPlugin\Estadisticastickets\StatisticsMenu::class,
+    $PLUGIN_HOOKS['menu_toadd']['reportes'] = [
+        'tools' => \\GlpiPlugin\\Reportes\\StatisticsMenu::class,
     ];
 
-    Plugin::registerClass(\GlpiPlugin\Estadisticastickets\StatisticsMenu::class);
+    Plugin::registerClass(\\GlpiPlugin\\Reportes\\StatisticsMenu::class);
 }
 
-function plugin_version_estadisticastickets(): array
+function plugin_version_reportes(): array
 {
     return [
-        'name'         => 'Estadísticas de Tickets',
-        'version'      => PLUGIN_ESTADISTICASTICKETS_VERSION,
+        'name'         => 'Reportes',
+        'version'      => PLUGIN_REPORTES_VERSION,
         'author'       => 'Songa - Infraestructura IT',
         'license'      => 'Proprietary',
         'homepage'     => 'https://github.com/fmosquera01/reportes',
@@ -43,7 +43,7 @@ function plugin_version_estadisticastickets(): array
     ];
 }
 
-function plugin_estadisticastickets_check_prerequisites(): bool
+function plugin_reportes_check_prerequisites(): bool
 {
     if (!defined('GLPI_VERSION')) {
         return false;
@@ -53,7 +53,7 @@ function plugin_estadisticastickets_check_prerequisites(): bool
         && version_compare(GLPI_VERSION, '12.0.0', '<');
 }
 
-function plugin_estadisticastickets_check_config($verbose = false): bool
+function plugin_reportes_check_config($verbose = false): bool
 {
     return true;
 }
