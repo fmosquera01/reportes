@@ -8,7 +8,7 @@ include('../../../inc/includes.php');
 Session::checkLoginUser();
 Session::checkRight('ticket', READ);
 
-Html::header(__('Estadísticas de Tickets', 'estadisticastickets'), $_SERVER['PHP_SELF'], 'tools');
+Html::header(__('Estadísticas de Tickets', 'reportes'), $_SERVER['PHP_SELF'], 'tools');
 
 $period = (string) ($_GET['period'] ?? 'day');
 $reference = (string) ($_GET['reference'] ?? date('Y-m-d'));
@@ -78,13 +78,13 @@ $inputValue = $period === 'month'
 </style>
 
 <div class="et-wrap">
-    <h2 class="h3 mb-1"><?= htmlspecialchars(__('Estadísticas de Tickets', 'estadisticastickets'), ENT_QUOTES, 'UTF-8') ?></h2>
+    <h2 class="h3 mb-1"><?= htmlspecialchars(__('Estadísticas de Tickets', 'reportes'), ENT_QUOTES, 'UTF-8') ?></h2>
     <p class="et-intro">Identifique cuándo se genera la mayor demanda de soporte y cuántos tickets de esas franjas continúan abiertos.</p>
 
     <nav class="et-tabs" aria-label="Período de análisis">
         <?php foreach ($periodLabels as $key => $label): ?>
             <a class="<?= $period === $key ? 'active' : '' ?>"
-               href="<?= htmlspecialchars($CFG_GLPI['root_doc'] . '/plugins/estadisticastickets/front/dashboard.php?period=' . $key, ENT_QUOTES, 'UTF-8') ?>">
+               href="<?= htmlspecialchars($CFG_GLPI['root_doc'] . '/plugins/reportes/front/dashboard.php?period=' . $key, ENT_QUOTES, 'UTF-8') ?>">
                 <?= htmlspecialchars($label, ENT_QUOTES, 'UTF-8') ?>
             </a>
         <?php endforeach; ?>
