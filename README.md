@@ -1,19 +1,26 @@
-# Estadísticas de Tickets para GLPI
+# Reportes para GLPI
 
-Plugin independiente para GLPI 11 que analiza la hora y los períodos de mayor creación de tickets, comparando tickets creados con los que permanecen abiertos.
+Plugin independiente para GLPI 11. Actualmente incluye un panel de estadísticas de tickets para identificar las horas y períodos de mayor creación.
+
+## Identificación
+- Repositorio: `fmosquera01/reportes`
+- Identificador técnico del plugin: `reportes`
+- Carpeta de instalación: `reportes`
+- Nombre visible: `Reportes`
 
 ## Compatibilidad
 - GLPI 11.0.x
 - PHP 8.2 o superior
 - MariaDB/MySQL compatible con GLPI
 
-## Instalación
-1. Copiar la carpeta `estadisticastickets` en `GLPI/plugins/`.
-2. Desde GLPI, abrir **Configuración > Plugins**.
-3. Instalar y habilitar **Estadísticas de Tickets**.
-4. Abrir **Herramientas > Estadísticas de Tickets**.
+## Instalación manual
+1. Copiar la carpeta `reportes` en `GLPI/plugins/` (o en `GLPI/marketplace/` si se está utilizando esa ubicación para plugins locales).
+2. Verificar que el archivo quede en `GLPI/plugins/reportes/setup.php` o `GLPI/marketplace/reportes/setup.php`, según la ubicación elegida.
+3. Desde GLPI, abrir **Configuración > Plugins** y actualizar la lista.
+4. Instalar y habilitar **Reportes**.
+5. Abrir **Herramientas > Reportes**.
 
-## Análisis
+## Estadísticas de tickets
 - **Día:** distribución por hora (00:00–23:00).
 - **Semana:** distribución por día de semana y hora.
 - **Mes:** distribución por día del mes y hora.
@@ -31,4 +38,4 @@ Los períodos de semana comienzan el lunes. El plugin utiliza la fecha de creaci
 - No instala tareas programadas ni procesos externos.
 
 ## Desarrollo
-Repositorio: https://github.com/fmosquera01/reportes
+Todo el desarrollo se realiza directamente en la rama `main`.
