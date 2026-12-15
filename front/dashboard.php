@@ -1,167 +1,236 @@
 <?php
 declare(strict_types=1);
 
-use GlpiPlugin\Reportes\StatisticsService;
+use GlpiPlugin\\Reportes\\StatisticsService;
 
 include('../../../inc/includes.php');
 
 Session::checkLoginUser();
 Session::checkRight('ticket', READ);
 
-Html::header(__('Estadísticas de Tickets', 'reportes'), $_SERVER['PHP_SELF'], 'tools');
+Html::header(__('Demanda de Tickets', 'reportes'), $_SERVER['PHP_SELF'], 'tools');
 
-$period = (string) ($_GET['period'] ?? 'day');
-$reference = (string) ($_GET['reference'] ?? date('Y-m-d'));
+$today = new DateTimeImmutable('today');
+$defaultFrom = $today->modify('-29 days')->format('Y-m-d');
+$from = (string) ($_GET['from'] ?? $defaultFrom);
+$to = (string) ($_GET['to'] ?? $today->format('Y-m-d'));
+$groupBy = (string) ($_GET['group_by'] ?? 'hour');
+$entityId = max(0, (int) ($_GET['entity_id'] ?? 0));
+$includeChildren = !isset($_GET['include_children']) || (string) $_GET['include_children'] === '1';
+$locationId = max(0, (int) ($_GET['location_id'] ?? 0));
+
+$groups = [
+    'hour' => 'Demanda por hora',
+    'heatmap' => 'Mapa de calor: día y hora',
+    'weekday' => 'Demanda por día de semana',
+    'date' => 'Tendencia por fecha',
+    'month' => 'Tendencia por mes',
+];
+
 $service = new StatisticsService();
 $error = null;
 try {
-    $stats = $service->getStatistics($period, $reference);
+    $stats = $service->getStatistics($from, $to, $groupBy, $entityId, $includeChildren, $locationId);
 } catch (Throwable $e) {
     $error = $e->getMessage();
     $stats = null;
 }
 
-$period = $stats['period'] ?? (in_array($period, ['day', 'week', 'month', 'year'], true) ? $period : 'day');
-$info = $stats['period_info'] ?? ['start' => date('Y-m-d'), 'label' => ''];
+$groupBy = $stats['group_by'] ?? (isset($groups[$groupBy]) ? $groupBy : 'hour');
 $maxCreated = 0;
-$maxOpen = 0;
 if ($stats !== null) {
-    foreach ($stats['rows'] as $hours) {
-        foreach ($hours as $counts) {
-            $maxCreated = max($maxCreated, $counts['created']);
-            $maxOpen = max($maxOpen, $counts['open']);
+    if ($groupBy === 'heatmap') {
+        foreach ($stats['rows'] as $row) {
+            foreach ($row['hours'] as $value) {
+                $maxCreated = max($maxCreated, $value['created']);
+            }
+        }
+    } else {
+        foreach ($stats['rows'] as $row) {
+            $maxCreated = max($maxCreated, $row['created']);
         }
     }
 }
 
-$periodLabels = [
-    'day' => 'Día',
-    'week' => 'Semana',
-    'month' => 'Mes',
-    'year' => 'Año',
-];
-$inputType = $period === 'month' ? 'month' : ($period === 'year' ? 'number' : 'date');
-$inputValue = $period === 'month'
-    ? substr($info['start'], 0, 7)
-    : ($period === 'year' ? substr($info['start'], 0, 4) : $info['start']);
+function reportes_h($value): string
+{
+    return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+}
 ?>
 <style>
-.et-wrap{max-width:1500px;margin:1.2rem auto;padding:0 1rem}
-.et-intro{color:var(--tblr-secondary,#667085);margin:.25rem 0 1rem}
-.et-filters{display:flex;flex-wrap:wrap;align-items:end;gap:.8rem;padding:1rem;background:var(--tblr-bg-surface,#fff);border:1px solid var(--tblr-border-color,#dce1e7);border-radius:9px;margin-bottom:1rem}
-.et-field{display:flex;flex-direction:column;gap:.3rem;min-width:170px}
-.et-field label{font-size:.82rem;font-weight:600}
-.et-tabs{display:flex;flex-wrap:wrap;gap:.45rem;margin-bottom:1rem}
-.et-tabs a{padding:.48rem .85rem;border:1px solid var(--tblr-border-color,#dce1e7);border-radius:7px;text-decoration:none;color:var(--tblr-body-color,#243044)}
-.et-tabs a.active{background:var(--tblr-primary,#206bc4);border-color:var(--tblr-primary,#206bc4);color:#fff}
-.et-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:.8rem;margin-bottom:1rem}
-.et-kpi{background:var(--tblr-bg-surface,#fff);border:1px solid var(--tblr-border-color,#dce1e7);border-radius:9px;padding:1rem}
-.et-kpi small{display:block;color:var(--tblr-secondary,#667085);font-weight:600}
-.et-kpi strong{display:block;font-size:1.7rem;line-height:1.3;margin:.2rem 0}
-.et-kpi span{font-size:.86rem;color:var(--tblr-secondary,#667085)}
-.et-panel{background:var(--tblr-bg-surface,#fff);border:1px solid var(--tblr-border-color,#dce1e7);border-radius:9px;padding:1rem;margin-bottom:1rem}
-.et-panel h3{font-size:1rem;margin:0 0 .25rem}
-.et-legend{display:flex;flex-wrap:wrap;gap:1rem;color:var(--tblr-secondary,#667085);font-size:.82rem;margin:.7rem 0}
-.et-dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:.3rem}
-.et-grid-wrap{overflow-x:auto}
-.et-grid{border-collapse:separate;border-spacing:2px;width:100%;min-width:850px;table-layout:fixed}
-.et-grid th{font-size:.72rem;color:var(--tblr-secondary,#667085);font-weight:600;text-align:center;padding:.35rem .1rem;white-space:nowrap}
-.et-grid th:first-child{width:105px;text-align:left}
-.et-grid td{padding:0;text-align:center}
-.et-cell{min-height:42px;border-radius:4px;padding:.28rem .05rem;background:color-mix(in srgb,var(--tblr-primary,#206bc4) calc(var(--intensity,0)*1%),var(--tblr-bg-surface-secondary,#f1f4f9));}
-.et-cell b{display:block;font-size:.78rem;line-height:1.1}
-.et-cell small{display:block;font-size:.65rem;color:var(--tblr-secondary,#667085);line-height:1.2;margin-top:.12rem}
-.et-cell.zero{background:var(--tblr-bg-surface-secondary,#f1f4f9);color:var(--tblr-secondary,#667085)}
-.et-hours{font-size:.72rem;color:var(--tblr-secondary,#667085);white-space:nowrap}
-.et-note{font-size:.83rem;color:var(--tblr-secondary,#667085);margin-top:.8rem}
-@media(max-width:700px){.et-wrap{padding:0 .5rem}.et-filters{align-items:stretch}.et-field{flex:1 1 100%}.et-kpis{grid-template-columns:1fr 1fr}.et-kpi strong{font-size:1.3rem}}
+.rpt-wrap{max-width:1500px;margin:1.2rem auto;padding:0 1rem}
+.rpt-muted{color:var(--tblr-secondary,#667085)}
+.rpt-filters,.rpt-kpi,.rpt-panel{background:var(--tblr-bg-surface,#fff);border:1px solid var(--tblr-border-color,#dce1e7);border-radius:9px}
+.rpt-filters{display:flex;flex-wrap:wrap;align-items:end;gap:1rem;padding:1rem;margin:1rem 0}
+.rpt-field{display:flex;flex-direction:column;gap:.35rem;min-width:175px;flex:1}
+.rpt-field label{font-size:.82rem;font-weight:600}
+.rpt-field select{width:100%}
+.rpt-check{display:flex;align-items:center;gap:.45rem;padding:.55rem 0;font-size:.85rem}
+.rpt-tabs{display:flex;flex-wrap:wrap;gap:.4rem;margin:1rem 0}
+.rpt-tabs button{border:1px solid var(--tblr-border-color,#dce1e7);background:var(--tblr-bg-surface,#fff);border-radius:7px;padding:.55rem .8rem}
+.rpt-tabs button.active{background:var(--tblr-primary,#206bc4);border-color:var(--tblr-primary,#206bc4);color:white}
+.rpt-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:.8rem;margin:1rem 0}
+.rpt-kpi{padding:1rem}
+.rpt-kpi small{display:block;color:var(--tblr-secondary,#667085);font-weight:600}
+.rpt-kpi strong{display:block;font-size:1.7rem;line-height:1.35;margin:.2rem 0}
+.rpt-kpi span{font-size:.84rem;color:var(--tblr-secondary,#667085)}
+.rpt-panel{padding:1rem;margin:1rem 0}
+.rpt-panel h3{font-size:1rem;margin:0 0 .25rem}
+.rpt-bars{height:290px;display:flex;align-items:stretch;gap:5px;padding:1rem .25rem .2rem;border-bottom:1px solid var(--tblr-border-color,#dce1e7);overflow-x:auto}
+.rpt-bar-item{min-width:24px;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:.35rem}
+.rpt-bar-value{font-size:.68rem;color:var(--tblr-secondary,#667085);white-space:nowrap}
+.rpt-bar-track{height:220px;width:100%;display:flex;align-items:flex-end;background:var(--tblr-bg-surface-secondary,#f1f4f9);border-radius:4px 4px 0 0;overflow:hidden}
+.rpt-bar{width:100%;min-height:0;background:var(--tblr-primary,#206bc4);border-radius:4px 4px 0 0}
+.rpt-bar-label{font-size:.68rem;color:var(--tblr-secondary,#667085);white-space:nowrap}
+.rpt-table-wrap{overflow-x:auto}
+.rpt-table{border-collapse:collapse;width:100%;font-size:.82rem}
+.rpt-table th,.rpt-table td{padding:.55rem .65rem;border-bottom:1px solid var(--tblr-border-color,#e5e7eb);text-align:right}
+.rpt-table th:first-child,.rpt-table td:first-child{text-align:left}
+.rpt-table th{color:var(--tblr-secondary,#667085);font-weight:600}
+.rpt-heat{border-collapse:separate;border-spacing:2px;width:100%;min-width:850px;table-layout:fixed}
+.rpt-heat th{font-size:.7rem;color:var(--tblr-secondary,#667085);padding:.3rem .05rem}
+.rpt-heat th:first-child{width:85px;text-align:left}
+.rpt-heat td{padding:0;text-align:center}
+.rpt-heat-cell{padding:.45rem .05rem;border-radius:3px;font-size:.7rem;background:color-mix(in srgb,var(--tblr-primary,#206bc4) calc(var(--heat,0)*1%),var(--tblr-bg-surface-secondary,#f1f4f9))}
+.rpt-note{font-size:.82rem;color:var(--tblr-secondary,#667085);margin-top:.8rem}
+@media(max-width:700px){.rpt-wrap{padding:0 .5rem}.rpt-field{flex:1 1 100%}.rpt-kpis{grid-template-columns:1fr 1fr}.rpt-kpi strong{font-size:1.3rem}}
 </style>
 
-<div class="et-wrap">
-    <h2 class="h3 mb-1"><?= htmlspecialchars(__('Estadísticas de Tickets', 'reportes'), ENT_QUOTES, 'UTF-8') ?></h2>
-    <p class="et-intro">Identifique cuándo se genera la mayor demanda de soporte y cuántos tickets de esas franjas continúan abiertos.</p>
+<div class="rpt-wrap">
+    <h2 class="h3 mb-1">Demanda de Tickets</h2>
+    <p class="rpt-muted mb-2">Identifique las horas de mayor carga de soporte, los patrones semanales y los tickets que permanecen abiertos.</p>
 
-    <nav class="et-tabs" aria-label="Período de análisis">
-        <?php foreach ($periodLabels as $key => $label): ?>
-            <a class="<?= $period === $key ? 'active' : '' ?>"
-               href="<?= htmlspecialchars($CFG_GLPI['root_doc'] . '/plugins/reportes/front/dashboard.php?period=' . $key, ENT_QUOTES, 'UTF-8') ?>">
-                <?= htmlspecialchars($label, ENT_QUOTES, 'UTF-8') ?>
-            </a>
-        <?php endforeach; ?>
-    </nav>
-
-    <form class="et-filters" method="get">
-        <input type="hidden" name="period" value="<?= htmlspecialchars($period, ENT_QUOTES, 'UTF-8') ?>">
-        <div class="et-field">
-            <label for="et-reference">Seleccionar <?= strtolower($periodLabels[$period]) ?></label>
-            <input class="form-control" id="et-reference" name="reference"
-                   type="<?= $inputType ?>"
-                   value="<?= htmlspecialchars($inputValue, ENT_QUOTES, 'UTF-8') ?>"
-                   <?= $period === 'year' ? 'min="2003" max="' . ((int) date('Y') + 1) . '"' : '' ?>
-                   required>
+    <form class="rpt-filters" method="get">
+        <div class="rpt-field">
+            <label for="rpt-from">Desde</label>
+            <input class="form-control" type="date" id="rpt-from" name="from" value="<?= reportes_h($from) ?>" required>
         </div>
-        <button class="btn btn-primary" type="submit">Consultar</button>
+        <div class="rpt-field">
+            <label for="rpt-to">Hasta</label>
+            <input class="form-control" type="date" id="rpt-to" name="to" value="<?= reportes_h($to) ?>" max="<?= reportes_h($today->format('Y-m-d')) ?>" required>
+        </div>
+        <div class="rpt-field">
+            <label for="rpt-group">Análisis</label>
+            <select class="form-select" id="rpt-group" name="group_by">
+                <?php foreach ($groups as $key => $label): ?>
+                    <option value="<?= reportes_h($key) ?>" <?= $groupBy === $key ? 'selected' : '' ?>><?= reportes_h($label) ?></option>
+                <?php endforeach; ?>
+            </select>
+        </div>
+        <div class="rpt-field">
+            <label>Entidad</label>
+            <?php Dropdown::show('Entity', [
+                'name' => 'entity_id',
+                'value' => $entityId,
+                'entity' => -1,
+                'entity_sons' => false,
+                'display' => true,
+                'width' => '100%',
+            ]); ?>
+            <label class="rpt-check">
+                <input type="checkbox" name="include_children" value="1" <?= $includeChildren ? 'checked' : '' ?>>
+                Incluir subentidades
+            </label>
+        </div>
+        <div class="rpt-field">
+            <label>Ubicación</label>
+            <?php Location::dropdown([
+                'name' => 'location_id',
+                'value' => $locationId,
+                'entity' => -1,
+                'display' => true,
+                'width' => '100%',
+            ]); ?>
+        </div>
+        <div>
+            <button class="btn btn-primary" type="submit">Aplicar filtros</button>
+        </div>
     </form>
 
     <?php if ($error !== null): ?>
-        <div class="alert alert-danger"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8') ?></div>
+        <div class="alert alert-danger"><?= reportes_h($error) ?></div>
     <?php elseif ($stats !== null): ?>
-        <p class="text-muted mb-3">Período: <strong><?= htmlspecialchars($info['label'], ENT_QUOTES, 'UTF-8') ?></strong></p>
+        <p class="rpt-muted">Período analizado: <strong><?= reportes_h(date('d/m/Y', strtotime($stats['from']))) ?> – <?= reportes_h(date('d/m/Y', strtotime($stats['to']))) ?></strong></p>
 
-        <div class="et-kpis">
-            <div class="et-kpi">
+        <div class="rpt-kpis">
+            <div class="rpt-kpi">
                 <small>Tickets creados</small>
                 <strong><?= number_format($stats['total_created']) ?></strong>
-                <span>Hora pico: <?= htmlspecialchars(StatisticsService::peakLabel($period, $stats['peak_created'], $info['start']), ENT_QUOTES, 'UTF-8') ?></span>
+                <span>Volumen total del período</span>
             </div>
-            <div class="et-kpi">
-                <small>De esos, actualmente abiertos</small>
+            <div class="rpt-kpi">
+                <small>Continúan abiertos</small>
                 <strong><?= number_format($stats['total_open']) ?></strong>
-                <span>Mayor concentración: <?= htmlspecialchars(StatisticsService::peakLabel($period, $stats['peak_open'], $info['start']), ENT_QUOTES, 'UTF-8') ?></span>
+                <span><?= reportes_h($stats['open_percent']) ?>% de los tickets del período</span>
+            </div>
+            <div class="rpt-kpi">
+                <small>Mayor demanda</small>
+                <strong><?= reportes_h($stats['peak']['label'] ?? 'Sin tickets') ?></strong>
+                <span><?= number_format((int) ($stats['peak']['created'] ?? 0)) ?> tickets creados</span>
+            </div>
+            <div class="rpt-kpi">
+                <small>Mayor concentración de abiertos</small>
+                <strong><?= reportes_h($stats['peak_open']['label'] ?? 'Sin tickets') ?></strong>
+                <span><?= number_format((int) ($stats['peak_open']['open'] ?? 0)) ?> continúan abiertos</span>
             </div>
         </div>
 
-        <section class="et-panel">
-            <h3>Distribución por <?= strtolower($periodLabels[$period]) ?> y hora</h3>
-            <p class="et-intro mb-0">Cada celda muestra <strong>creados / abiertos actualmente</strong>. La intensidad del fondo representa la cantidad de tickets creados.</p>
-            <div class="et-legend">
-                <span><i class="et-dot" style="background:var(--tblr-primary,#206bc4)"></i>Tickets creados</span>
-                <span><strong>A</strong> = abiertos actualmente</span>
-            </div>
-            <div class="et-grid-wrap">
-                <table class="et-grid">
-                    <thead>
-                        <tr>
-                            <th><?= $period === 'day' ? 'Indicador' : ($period === 'week' ? 'Día' : ($period === 'month' ? 'Día' : 'Mes')) ?></th>
-                            <?php for ($h = 0; $h < 24; $h++): ?>
-                                <th><?= sprintf('%02d', $h) ?></th>
-                            <?php endfor; ?>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <?php foreach ($stats['rows'] as $rowIndex => $hours): ?>
+        <?php if ($groupBy === 'heatmap'): ?>
+            <section class="rpt-panel">
+                <h3>Mapa de calor: día de semana y hora</h3>
+                <p class="rpt-muted">La intensidad indica la cantidad de tickets creados. Cada celda muestra creados / abiertos actualmente.</p>
+                <div class="rpt-table-wrap">
+                    <table class="rpt-heat">
+                        <thead><tr><th>Día</th><?php for ($h = 0; $h < 24; $h++): ?><th><?= sprintf('%02d', $h) ?></th><?php endfor; ?></tr></thead>
+                        <tbody>
+                        <?php foreach ($stats['rows'] as $row): ?>
                             <tr>
-                                <th><?= htmlspecialchars(StatisticsService::rowLabel($period, (int) $rowIndex, $info['start']), ENT_QUOTES, 'UTF-8') ?></th>
-                                <?php foreach ($hours as $hour => $counts):
-                                    $intensity = $maxCreated > 0 ? (int) round(($counts['created'] / $maxCreated) * 85) + 5 : 0;
-                                    $zero = $counts['created'] === 0 && $counts['open'] === 0;
+                                <th><?= reportes_h($row['label']) ?></th>
+                                <?php foreach ($row['hours'] as $value):
+                                    $intensity = $maxCreated > 0 ? (int) round(($value['created'] / $maxCreated) * 90) : 0;
                                 ?>
-                                    <td>
-                                        <div class="et-cell <?= $zero ? 'zero' : '' ?>"
-                                             style="--intensity:<?= $intensity ?>"
-                                             title="<?= sprintf('%s, %02d:00 — %d creados, %d abiertos', StatisticsService::rowLabel($period, (int) $rowIndex, $info['start']), $hour, $counts['created'], $counts['open']) ?>">
-                                            <b><?= $counts['created'] ?></b>
-                                            <small>A: <?= $counts['open'] ?></small>
-                                        </div>
-                                    </td>
+                                    <td><div class="rpt-heat-cell" style="--heat:<?= $intensity ?>" title="<?= $value['created'] ?> creados; <?= $value['open'] ?> abiertos"><?= $value['created'] ?><br><small>A: <?= $value['open'] ?></small></div></td>
                                 <?php endforeach; ?>
                             </tr>
                         <?php endforeach; ?>
-                    </tbody>
-                </table>
-            </div>
-            <p class="et-note">La cifra de abiertos es una consulta del estado actual: tickets no resueltos ni cerrados, agrupados por su fecha y hora original de creación. No es un histórico de cuántos estaban abiertos en el pasado.</p>
-        </section>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        <?php else: ?>
+            <section class="rpt-panel">
+                <h3><?= reportes_h($groups[$groupBy]) ?></h3>
+                <p class="rpt-muted">Tickets creados por intervalo. La tabla inferior detalla cuántos continúan abiertos.</p>
+                <div class="rpt-bars" role="img" aria-label="Gráfica de tickets creados por intervalo">
+                    <?php foreach ($stats['rows'] as $row):
+                        $height = $maxCreated > 0 ? ($row['created'] / $maxCreated) * 100 : 0;
+                    ?>
+                        <div class="rpt-bar-item" title="<?= reportes_h($row['label']) ?>: <?= $row['created'] ?> creados; <?= $row['open'] ?> abiertos">
+                            <span class="rpt-bar-value"><?= $row['created'] > 0 ? number_format($row['created']) : '' ?></span>
+                            <div class="rpt-bar-track"><div class="rpt-bar" style="height:<?= round($height, 2) ?>%"></div></div>
+                            <span class="rpt-bar-label"><?= reportes_h($row['label']) ?></span>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+                <div class="rpt-table-wrap">
+                    <table class="rpt-table">
+                        <thead><tr><th>Intervalo</th><th>Tickets creados</th><th>Siguen abiertos</th><th>% abiertos</th></tr></thead>
+                        <tbody>
+                        <?php foreach ($stats['rows'] as $row): ?>
+                            <tr>
+                                <td><?= reportes_h($row['label']) ?></td>
+                                <td><?= number_format($row['created']) ?></td>
+                                <td><?= number_format($row['open']) ?></td>
+                                <td><?= $row['created'] > 0 ? number_format(($row['open'] / $row['created']) * 100, 1) . '%' : '—' ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        <?php endif; ?>
+
+        <p class="rpt-note">Los tickets abiertos son los mismos tickets creados dentro del período y que actualmente no están resueltos ni cerrados. La hora se calcula con la fecha de creación almacenada por GLPI. El análisis respeta las entidades accesibles del usuario; el filtro de entidad puede incluir sus subentidades.</p>
     <?php endif; ?>
 </div>
 
