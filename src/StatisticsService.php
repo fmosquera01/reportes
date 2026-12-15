@@ -113,7 +113,7 @@ final class StatisticsService
             ['date_creation' => ['>=', $info['start'] . ' 00:00:00']],
             ['date_creation' => ['<', $info['end'] . ' 00:00:00']],
         ];
-        $where += getEntitiesRestrictCriteria('glpi_tickets', '', '', true);
+        $where += getEntitiesRestrictCriteria('glpi_tickets');
 
         $iterator = $DB->request([
             'SELECT' => [
