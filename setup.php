@@ -17,10 +17,10 @@ function plugin_init_reportes(): void
     $PLUGIN_HOOKS['csrf_compliant']['reportes'] = true;
 
     $PLUGIN_HOOKS['menu_toadd']['reportes'] = [
-        'tools' => \\GlpiPlugin\\Reportes\\StatisticsMenu::class,
+        'tools' => \GlpiPlugin\Reportes\StatisticsMenu::class,
     ];
 
-    Plugin::registerClass(\\GlpiPlugin\\Reportes\\StatisticsMenu::class);
+    Plugin::registerClass(\GlpiPlugin\Reportes\StatisticsMenu::class);
 }
 
 function plugin_version_reportes(): array
