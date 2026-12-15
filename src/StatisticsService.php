@@ -140,7 +140,7 @@ final class StatisticsService
 
         $totalCreated = 0;
         $totalOpen = 0;
-        while ($record = $DB->fetchAssoc($result)) {
+        foreach ($iterator as $record) {
             $a = (int) $record['slot_a'];
             $hour = (int) $record['slot_b'];
             if (!isset($rows[$a][$hour])) {
