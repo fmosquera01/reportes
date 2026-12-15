@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace GlpiPlugin\\Reportes;
+namespace GlpiPlugin\Reportes;
 
 /**
  * Estadísticas agregadas de tickets. Todas las consultas son de solo lectura.
@@ -27,15 +27,15 @@ final class StatisticsService
 
         $fromDate = $this->parseDate($from);
         $toDate = $this->parseDate($to);
-        $today = new \\DateTimeImmutable('today');
+        $today = new \DateTimeImmutable('today');
 
         if ($fromDate === null || $toDate === null || $fromDate > $toDate || $toDate > $today) {
-            throw new \\InvalidArgumentException('Seleccione un rango de fechas válido, sin fechas futuras.');
+            throw new \InvalidArgumentException('Seleccione un rango de fechas válido, sin fechas futuras.');
         }
 
         // Evita consultas excesivamente amplias en los informes agrupados por fecha.
         if ($fromDate->diff($toDate)->days > 1825) {
-            throw new \\InvalidArgumentException('El rango máximo permitido es de cinco años.');
+            throw new \InvalidArgumentException('El rango máximo permitido es de cinco años.');
         }
 
         if (!in_array($groupBy, self::GROUPS, true)) {
@@ -61,7 +61,7 @@ final class StatisticsService
                 'LIMIT'  => 1,
             ]);
             if (count($allowedEntity) === 0) {
-                throw new \\RuntimeException('La entidad seleccionada no está disponible para su usuario.');
+                throw new \RuntimeException('La entidad seleccionada no está disponible para su usuario.');
             }
 
             $entityIds = [$entityId];
@@ -82,31 +82,31 @@ final class StatisticsService
         $groupByFields = [];
         switch ($groupBy) {
             case 'heatmap':
-                $select[] = new \\QueryExpression('WEEKDAY(glpi_tickets.date_creation) AS row_key');
-                $select[] = new \\QueryExpression('HOUR(glpi_tickets.date_creation) AS hour_key');
+                $select[] = new \QueryExpression('WEEKDAY(glpi_tickets.date_creation) AS row_key');
+                $select[] = new \QueryExpression('HOUR(glpi_tickets.date_creation) AS hour_key');
                 $groupByFields = ['row_key', 'hour_key'];
                 break;
             case 'weekday':
-                $select[] = new \\QueryExpression('WEEKDAY(glpi_tickets.date_creation) AS bucket');
+                $select[] = new \QueryExpression('WEEKDAY(glpi_tickets.date_creation) AS bucket');
                 $groupByFields = ['bucket'];
                 break;
             case 'date':
-                $select[] = new \\QueryExpression('DATE(glpi_tickets.date_creation) AS bucket');
+                $select[] = new \QueryExpression('DATE(glpi_tickets.date_creation) AS bucket');
                 $groupByFields = ['bucket'];
                 break;
             case 'month':
-                $select[] = new \\QueryExpression("DATE_FORMAT(glpi_tickets.date_creation, '%Y-%m') AS bucket");
+                $select[] = new \QueryExpression("DATE_FORMAT(glpi_tickets.date_creation, '%Y-%m') AS bucket");
                 $groupByFields = ['bucket'];
                 break;
             case 'hour':
             default:
-                $select[] = new \\QueryExpression('HOUR(glpi_tickets.date_creation) AS bucket');
+                $select[] = new \QueryExpression('HOUR(glpi_tickets.date_creation) AS bucket');
                 $groupByFields = ['bucket'];
                 break;
         }
 
-        $select[] = new \\QueryExpression('COUNT(*) AS created_count');
-        $select[] = new \\QueryExpression(
+        $select[] = new \QueryExpression('COUNT(*) AS created_count');
+        $select[] = new \QueryExpression(
             'SUM(CASE WHEN glpi_tickets.status NOT IN (5, 6) THEN 1 ELSE 0 END) AS open_count'
         );
 
@@ -165,8 +165,8 @@ final class StatisticsService
         } else {
             foreach ($buckets as $key => $value) {
                 $label = $groupBy === 'month'
-                    ? (new \\DateTimeImmutable($key . '-01'))->format('m/Y')
-                    : (new \\DateTimeImmutable($key))->format('d/m/Y');
+                    ? (new \DateTimeImmutable($key . '-01'))->format('m/Y')
+                    : (new \DateTimeImmutable($key))->format('d/m/Y');
                 $rows[] = ['key' => $key, 'label' => $label, 'created' => $value['created'], 'open' => $value['open']];
             }
         }
@@ -195,6 +195,11 @@ final class StatisticsService
             }
         }
 
+        if ($totalCreated === 0) {
+            $peak = null;
+            $peakOpen = null;
+        }
+
         return [
             'from' => $start,
             'to' => $toDate->format('Y-m-d'),
@@ -208,10 +213,10 @@ final class StatisticsService
         ];
     }
 
-    private function parseDate(string $value): ?\\DateTimeImmutable
+    private function parseDate(string $value): ?\DateTimeImmutable
     {
-        $date = \\DateTimeImmutable::createFromFormat('!Y-m-d', $value);
-        $errors = \\DateTimeImmutable::getLastErrors();
+        $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+        $errors = \DateTimeImmutable::getLastErrors();
         if ($date === false || ($errors !== false && ($errors['warning_count'] > 0 || $errors['error_count'] > 0))) {
             return null;
         }
