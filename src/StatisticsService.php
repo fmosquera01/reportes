@@ -95,23 +95,16 @@ final class StatisticsService
             }
         }
 
-        $slotA = match ($period) {
-            'day' => '0',
-            'week' => 'WEEKDAY(date_creation)',
-            'month' => 'DAYOFMONTH(date_creation) - 1',
-            'year' => 'MONTH(date_creation) - 1',
-        };
-
         // GLPI 11 exige construir las consultas mediante su Query Builder.
         // Las expresiones SQL se limitan a funciones de agrupación sobre campos conocidos.
         $slotAExpression = match ($period) {
-            'day' => new \\Glpi\\DBAL\\QueryExpression('0', 'slot_a'),
-            'week' => new \\Glpi\\DBAL\\QueryExpression('WEEKDAY(`date_creation`)', 'slot_a'),
-            'month' => new \\Glpi\\DBAL\\QueryExpression('DAYOFMONTH(`date_creation`) - 1', 'slot_a'),
-            'year' => new \\Glpi\\DBAL\\QueryExpression('MONTH(`date_creation`) - 1', 'slot_a'),
+            'day' => new \Glpi\DBAL\QueryExpression('0', 'slot_a'),
+            'week' => new \Glpi\DBAL\QueryExpression('WEEKDAY(`date_creation`)', 'slot_a'),
+            'month' => new \Glpi\DBAL\QueryExpression('DAYOFMONTH(`date_creation`) - 1', 'slot_a'),
+            'year' => new \Glpi\DBAL\QueryExpression('MONTH(`date_creation`) - 1', 'slot_a'),
         };
-        $slotBExpression = new \\Glpi\\DBAL\\QueryExpression('HOUR(`date_creation`)', 'slot_b');
-        $openCountExpression = new \\Glpi\\DBAL\\QueryExpression(
+        $slotBExpression = new \Glpi\DBAL\QueryExpression('HOUR(`date_creation`)', 'slot_b');
+        $openCountExpression = new \Glpi\DBAL\QueryExpression(
             "SUM(CASE WHEN `status` NOT IN ('solved', 'closed') THEN 1 ELSE 0 END)",
             'open_count'
         );
@@ -129,7 +122,7 @@ final class StatisticsService
             'SELECT' => [
                 $slotAExpression,
                 $slotBExpression,
-                new \\Glpi\\DBAL\\QueryExpression('COUNT(*)', 'created_count'),
+                new \Glpi\DBAL\QueryExpression('COUNT(*)', 'created_count'),
                 $openCountExpression,
             ],
             'FROM' => 'glpi_tickets',
