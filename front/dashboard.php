@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-use GlpiPlugin\\Reportes\\StatisticsService;
+use GlpiPlugin\Reportes\StatisticsService;
 
 include('../../../inc/includes.php');
 
@@ -16,7 +16,9 @@ $from = (string) ($_GET['from'] ?? $defaultFrom);
 $to = (string) ($_GET['to'] ?? $today->format('Y-m-d'));
 $groupBy = (string) ($_GET['group_by'] ?? 'hour');
 $entityId = max(0, (int) ($_GET['entity_id'] ?? 0));
-$includeChildren = !isset($_GET['include_children']) || (string) $_GET['include_children'] === '1';
+$includeChildren = array_key_exists('entity_id', $_GET)
+    ? (isset($_GET['include_children']) && (string) $_GET['include_children'] === '1')
+    : true;
 $locationId = max(0, (int) ($_GET['location_id'] ?? 0));
 
 $groups = [
@@ -121,7 +123,8 @@ function reportes_h($value): string
             <label>Entidad</label>
             <?php Dropdown::show('Entity', [
                 'name' => 'entity_id',
-                'value' => $entityId,
+                'value' => $entityId > 0 ? $entityId : -1,
+                'emptylabel' => 'Todas las entidades accesibles',
                 'entity' => -1,
                 'entity_sons' => false,
                 'display' => true,
@@ -136,7 +139,8 @@ function reportes_h($value): string
             <label>Ubicación</label>
             <?php Location::dropdown([
                 'name' => 'location_id',
-                'value' => $locationId,
+                'value' => $locationId > 0 ? $locationId : -1,
+                'emptylabel' => 'Todas las ubicaciones',
                 'entity' => -1,
                 'display' => true,
                 'width' => '100%',
