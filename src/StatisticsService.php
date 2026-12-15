@@ -102,7 +102,7 @@ final class StatisticsService
             'year' => 'MONTH(date_creation) - 1',
         };
 
-        $entityRestriction = getEntitiesRestrictRequest('WHERE', 'glpi_tickets');
+        $entityRestriction = getEntitiesRestrictRequest('WHERE', 'glpi_tickets', '', '', true);
         $start = $DB->escape($info['start'] . ' 00:00:00');
         $end = $DB->escape($info['end'] . ' 00:00:00');
 
