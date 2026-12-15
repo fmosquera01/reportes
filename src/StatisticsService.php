@@ -98,23 +98,20 @@ final class StatisticsService
         // GLPI 11 exige construir las consultas mediante su Query Builder.
         // Las expresiones SQL se limitan a funciones de agrupación sobre campos conocidos.
         $slotAExpression = match ($period) {
-            'day' => new \Glpi\DBAL\QueryExpression('0', 'slot_a'),
-            'week' => new \Glpi\DBAL\QueryExpression('WEEKDAY(`date_creation`)', 'slot_a'),
-            'month' => new \Glpi\DBAL\QueryExpression('DAYOFMONTH(`date_creation`) - 1', 'slot_a'),
-            'year' => new \Glpi\DBAL\QueryExpression('MONTH(`date_creation`) - 1', 'slot_a'),
+            'day' => new \QueryExpression('0 AS `slot_a`'),
+            'week' => new \QueryExpression('WEEKDAY(`date_creation`) AS `slot_a`'),
+            'month' => new \QueryExpression('DAYOFMONTH(`date_creation`) - 1 AS `slot_a`'),
+            'year' => new \QueryExpression('MONTH(`date_creation`) - 1 AS `slot_a`'),
         };
-        $slotBExpression = new \Glpi\DBAL\QueryExpression('HOUR(`date_creation`)', 'slot_b');
-        $openCountExpression = new \Glpi\DBAL\QueryExpression(
-            "SUM(CASE WHEN `status` NOT IN ('solved', 'closed') THEN 1 ELSE 0 END)",
-            'open_count'
+        $slotBExpression = new \QueryExpression('HOUR(`date_creation`) AS `slot_b`');
+        $openCountExpression = new \QueryExpression(
+            "SUM(CASE WHEN `status` NOT IN ('solved', 'closed') THEN 1 ELSE 0 END) AS `open_count`"
         );
 
         $where = [
             'is_deleted' => 0,
-            'date_creation' => ['>=', $info['start'] . ' 00:00:00'],
-            'AND' => [
-                'date_creation' => ['<', $info['end'] . ' 00:00:00'],
-            ],
+            ['date_creation' => ['>=', $info['start'] . ' 00:00:00']],
+            ['date_creation' => ['<', $info['end'] . ' 00:00:00']],
         ];
         $where += getEntitiesRestrictCriteria('glpi_tickets', '', '', true);
 
@@ -122,7 +119,7 @@ final class StatisticsService
             'SELECT' => [
                 $slotAExpression,
                 $slotBExpression,
-                new \Glpi\DBAL\QueryExpression('COUNT(*)', 'created_count'),
+                new \QueryExpression('COUNT(*) AS `created_count`'),
                 $openCountExpression,
             ],
             'FROM' => 'glpi_tickets',
